@@ -1,5 +1,15 @@
 # 贝小果 Cloudflare 交接索引
 
+### 2026-12-04 · v0.1.31 / openhongguo v1.0.7（升级候选）
+
+- 主线 Go/WASM SDK 固定到自有正式 `openhongguo v1.0.7`，源码 commit `d4080728a1ee077ac776314e3a33b9d9b39b1146`；同步 SDK 构建脚本、Node/Pages/Workers smoke 与静态门禁。
+- Core 新增独立 MiniReel 播放身份，采用两小时缓存；目录身份与播放身份分离。播放错误触发的是独立播放身份刷新，目录身份不被覆盖。
+- 应用版本统一升至 0.1.31；API VERSION、前端 APP_VERSION、页脚与 JS/CSS 缓存参数同步。
+- GitHub Release 不会自动同步只读部署 fork `qmancf206/beixiaoguo-CF`，也不会部署 Cloudflare Pages/Workers；需要 CI、Release、部署 fork SHA、Cloudflare Build 与生产 health 分别核验。
+- 真实浏览器详情、分集、播放和生产版本仍待分别验收；CI 通过不等于生产站已更新。
+
+# 贝小果 Cloudflare 交接索引
+
 ### 2026-12-04 · v0.1.30 / openhongguo v1.0.6 升级
 
 - 默认 Go/WASM SDK 由 v1.0.5 提升到自有正式 v1.0.6，固定 commit `f64f149b4a8dbd46f74a6879d52d14c3ebf207ba`；构建脚本与 `smoke-sdk.mjs` 同步校验 tag/commit。

@@ -1,3 +1,10 @@
+## v0.1.31 · openhongguo v1.0.7
+
+- Go/WASM SDK 固定升级到自有正式 `openhongguo v1.0.7`（commit `d4080728a1ee077ac776314e3a33b9d9b39b1146`）；构建前校验 tag、commit 与独立 MiniReel 播放身份源码。
+- 播放使用独立 MiniReel 身份和两小时缓存；在播放身份遇到空业务响应或 `110001` 时按 SDK 逻辑刷新当前播放身份，不与片库身份混用。
+- 保留原有 V5 VideoTab 优先及单集/Dynamic/Multi/Legacy 有界路由、CENC/Range、媒体会话、图片代理、HEIC 客户端回退和 DEBUG。
+- Release 只交付维护仓库构建元数据，不会自动同步只读部署 fork 或部署 Cloudflare Pages/Workers；生产 health 与真实浏览器验收仍需独立确认。
+
 ## 0.1.29 — openhongguo v1.0.5 与当前浏览器匿名身份管理
 
 - 固定 Go/WASM SDK 到自有正式 Release v1.0.5（commit `d8b8fcf706bcf711c43d6b29d4556096ca8f6e28`），构建时验证播放 110001 处理及手动 ResetDevice 失败回滚源码标记。

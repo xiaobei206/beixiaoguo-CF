@@ -1,3 +1,10 @@
+## 2026-12-04：v0.1.31 / openhongguo v1.0.7
+
+- Cloudflare Go/WASM SDK pin 从 v1.0.6 升到自有正式 v1.0.7，精确 commit `d4080728a1ee077ac776314e3a33b9d9b39b1146`。
+- SDK 构建门禁新增 `sdk/mini_reel.go` 独立播放身份、两小时缓存与刷新逻辑检查；build-info 加入 `miniReelPlaybackIdentity` / `miniReelIdentityTTLHours`，Node、Pages 与 Workers smoke 对其进行断言。
+- 应用版本、API、DEBUG APP_VERSION、页脚和静态资源缓存参数统一升级到 0.1.31。
+- 验证范围为 Go SDK 源码/单测、Node、Pages Functions/WASM 和 Workers 构建/runtime smoke；不代表生产部署 fork 同步、Cloudflare 生产部署或真实浏览器播放已验收。
+
 ## 2026-12-04 补充：CF 主线 CI 结果与生产部署边界已核实
 
 - 代码 CI Run [#47159113890](https://github.com/xiaobei206/beixiaoguo-CF/actions/runs/47159113890) 成功；docs CI Run [#47159423495](https://github.com/xiaobei206/beixiaoguo-CF/actions/runs/47159423495) 成功；Release workflow Run [#47159521772](https://github.com/xiaobei206/beixiaoguo-CF/actions/runs/47159521772) 成功。

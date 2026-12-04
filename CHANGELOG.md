@@ -1,3 +1,12 @@
+## [0.1.31] - 2026-12-04
+
+### openhongguo v1.0.7：独立 MiniReel 播放身份
+- Cloudflare Go/WASM SDK 固定至自有正式 Release `v1.0.7`，精确 commit `d4080728a1ee077ac776314e3a33b9d9b39b1146`；构建源码门禁确认 SDK 包含独立 MiniReel 播放身份、两小时缓存和路由级身份刷新。
+- MiniReel 播放身份与目录/片库匿名身份分离；播放路由遇到 SDK 识别的空响应或 110001 时刷新独立播放身份并按当前路由重试，不把播放身份写入共享 ProfileStore。
+- Node smoke、Pages Functions/WASM smoke 和 Workers runtime smoke 均校验 SDK ref、commit 与 MiniReel build-info。
+- 保留既有详情/分集接口修复、V5 VideoTab 优先和有界回退、CENC/Range、媒体会话、HEIC 图片回退及匿名无数据库架构。
+- 本 Release 只发布维护仓库 GitHub 源码/构建元数据；不自动同步只读部署 fork，也不部署 Cloudflare Pages/Workers。生产 health 与同一浏览器会话真实播放仍待单独验收。
+
 ## [0.1.30] - 2026-12-04
 
 ### openhongguo v1.0.6：V5 详情协议与 VideoTab 优先播放
