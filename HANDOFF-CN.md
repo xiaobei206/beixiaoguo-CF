@@ -1,5 +1,13 @@
 # 贝小果 Cloudflare 交接索引
 
+### 2026-12-04 · v0.1.31 SDK v1.0.7 最终验证
+
+- 最终 SDK 源码为 `openhongguo v1.0.7` commit `d4080728a1ee077ac776314e3a33b9d9b39b1146`；应用版本 0.1.31。
+- 首轮 Pages Runtime smoke 因 health 诊断未透传 MiniReel build-info 而失败；已在修复提交 `23c443489e5dc7976d0398e127dca9bc52bdbfa8` 补充 `miniReelPlaybackIdentity` / `miniReelIdentityTTLHours`，不改变 SDK 行为。
+- 修复提交 CI Run [#47369148859](https://github.com/xiaobei206/beixiaoguo-CF/actions/runs/47369148859) Linux build-and-smoke 与 Windows npm test 均成功。正式 Release 由本次 final marker 提交的 CI 成功后发布。
+- Release 不会同步只读 fork `qmancf206/beixiaoguo-CF`，也不会部署 Cloudflare Pages/Workers；生产同步、Cloudflare Build/health 与真实浏览器播放须独立验收。
+
+
 ### 2026-12-04 · v0.1.31 / openhongguo v1.0.7（升级候选）
 
 - 主线 Go/WASM SDK 固定到自有正式 `openhongguo v1.0.7`，源码 commit `d4080728a1ee077ac776314e3a33b9d9b39b1146`；同步 SDK 构建脚本、Node/Pages/Workers smoke 与静态门禁。

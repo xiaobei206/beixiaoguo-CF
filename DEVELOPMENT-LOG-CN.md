@@ -1,3 +1,10 @@
+## 2026-12-04：v0.1.31 v1.0.7 升级验证
+
+- 首轮 CI Pages Runtime smoke 失败于 `sdkBuildDiagnostics()` 未序列化新 build-info 字段，导致 `miniReelPlaybackIdentity` 返回 undefined；已在修复提交 `23c443489e5dc7976d0398e127dca9bc52bdbfa8` 增加诊断字段透传并纠正静态检查中的 v1.0.7 说明。
+- 修复后的 CI Run [#47369148859](https://github.com/xiaobei206/beixiaoguo-CF/actions/runs/47369148859) 已通过 Linux Node/Go/Pages+WASM/Workers smoke 与 Windows npm test。
+- SDK 固定为 v1.0.7 commit `d4080728a1ee077ac776314e3a33b9d9b39b1146`，App 版本 0.1.31。Release 待 final marker 对应的最终 CI。
+- 本次 Release 不部署生产 Pages/Workers，不同步部署 fork；真实浏览器和生产 health 验收仍待完成。
+
 ## 2026-12-04：v0.1.31 / openhongguo v1.0.7
 
 - Cloudflare Go/WASM SDK pin 从 v1.0.6 升到自有正式 v1.0.7，精确 commit `d4080728a1ee077ac776314e3a33b9d9b39b1146`。
