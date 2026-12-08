@@ -1,3 +1,13 @@
+## [0.1.32] - 2026-12-08
+
+### openhongguo v1.0.8：HEVC VPS/DPB-aware level normalization
+
+- 默认 Go/WASM 构建固定升级到自有正式 Release `openhongguo v1.0.8`，tag 精确 commit `b529a8ca3d40e275f5336604fdd35dffed0646af`；构建脚本 fetch tag 后必须核对完整 commit。
+- 构建源码门禁新增 `internal/media/hevc.go: hvccRequiredDPB` 检查，确保打入的 SDK 包含 HEVC VPS decoded-picture-buffer 感知 level 归一化修复；静态检查同时验证 SDK ref/commit 与这项门禁。
+- Pages、Workers、Node/WASM 均从同一 SDK tag 构建，继续验证 Go vet/test、CENC native/WASM、Node tests、Pages Functions runtime smoke、Workers dry-run/runtime smoke 与 Windows npm test。
+- 保留 V5 VideoTab 优先和有界回退、MiniReel 独立播放身份/两小时缓存、CENC/Range、媒体会话、HEIC 兼容及匿名无数据库架构。
+- 本版本只发布维护仓库源码快照和 build-info；不自动同步只读部署 fork `qmancf206/beixiaoguo-CF`，不执行 Cloudflare Pages/Workers 生产部署。生产运行版本与真实浏览器/媒体播放仍需另行验收。
+
 ## v0.1.31 · openhongguo v1.0.7
 
 - Go/WASM SDK 固定升级到自有正式 `openhongguo v1.0.7`（commit `d4080728a1ee077ac776314e3a33b9d9b39b1146`）；构建前校验 tag、commit 与独立 MiniReel 播放身份源码。
@@ -15,7 +25,7 @@
 
 贝小果的 Cloudflare 轻量化版本。协作开发前必须阅读 [AGENTS.md](AGENTS.md)、[PROTOCOL.md](PROTOCOL.md) 和 [HANDOFF-CN.md](HANDOFF-CN.md)：AGENTS 是强制开发规矩，PROTOCOL 是逐轮操作协议，HANDOFF 记录真实进度、CI、部署状态与下一步。
 
-当前开发版本：0.1.28
+当前开发版本：0.1.32
 
 0.1.28 将 Cloudflare 默认 Go/WASM SDK 固定升级到自有正式 Release openhongguo v1.0.4（commit a74e7ea72249c8c16533e4ec4cb565d8daff1dc9），并由构建静态门禁核验 110001 播放身份轮换源码标记及 Pages/Workers/Node 构建信息。保留显式 BXG_OPENHONGGUO_REF 覆盖入口供受控实验使用。
 
