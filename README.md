@@ -2,7 +2,7 @@
 
 ### openhongguo v1.0.8：HEVC VPS/DPB-aware level normalization
 
-- 默认 Go/WASM 构建固定升级到自有正式 Release `openhongguo v1.0.8`，tag 精确 commit `b529a8ca3d40e275f5336604fdd35dffed0646af`；构建脚本 fetch tag 后必须核对完整 commit。
+- 默认 Go/WASM 构建固定升级到自有正式 Release `openhongguo v1.0.8`，tag 精确 commit `1868fed07a6cbeb72fbef76d0730d89d7476ecde`；构建脚本 fetch tag 后必须核对完整 commit。
 - 构建源码门禁新增 `internal/media/hevc.go: hvccRequiredDPB` 检查，确保打入的 SDK 包含 HEVC VPS decoded-picture-buffer 感知 level 归一化修复；静态检查同时验证 SDK ref/commit 与这项门禁。
 - Pages、Workers、Node/WASM 均从同一 SDK tag 构建，继续验证 Go vet/test、CENC native/WASM、Node tests、Pages Functions runtime smoke、Workers dry-run/runtime smoke 与 Windows npm test。
 - 保留 V5 VideoTab 优先和有界回退、MiniReel 独立播放身份/两小时缓存、CENC/Range、媒体会话、HEIC 兼容及匿名无数据库架构。

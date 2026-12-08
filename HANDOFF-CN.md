@@ -1,6 +1,6 @@
 ### 2026-12-08 · v0.1.32 / openhongguo v1.0.8 发布候选
 
-- 维护仓库 main 已准备升级：应用 VERSION/package.json/API VERSION/前端 APP_VERSION/页脚与资源 cache key 同步到 0.1.32；默认 Go/WASM SDK 固定到自有正式 `openhongguo v1.0.8`，tag commit `b529a8ca3d40e275f5336604fdd35dffed0646af`。
+- 维护仓库 main 已准备升级：应用 VERSION/package.json/API VERSION/前端 APP_VERSION/页脚与资源 cache key 同步到 0.1.32；默认 Go/WASM SDK 固定到自有正式 `openhongguo v1.0.8`，tag commit `1868fed07a6cbeb72fbef76d0730d89d7476ecde`。
 - 构建脚本与静态检查已新增 HEVC DPB 门禁：要求 `internal/media/hevc.go` 存在 `hvccRequiredDPB`，并校验 SDK ref/commit/build-info 一致。
 - 保留 V5/VideoTab、有界回退、MiniReel 两小时独立身份、CENC/Range、媒体会话、HEIC 和 DEBUG；不触碰只读部署 fork。
 - Release 状态：当前记录为候选，正式 commit SHA、CI/Release URL 与资产在运行结束后回填。该 GitHub Release 不会自动同步 `qmancf206/beixiaoguo-CF`，也不会部署 Cloudflare Pages/Workers。
