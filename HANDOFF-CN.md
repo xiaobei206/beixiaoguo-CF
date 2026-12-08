@@ -77,6 +77,12 @@
 4. 若仍失败，保存新 trace 的 HTTP/业务码、x-tt-logid 与请求阶段；不要仅凭 detail 502 推断播放协议故障。
 
 
+### 2026-12-08 · v0.1.32 最终发布 marker
+
+- 最终候选 CI Run #48045224838 已通过，Linux build-and-smoke 与 Windows npm test 均为 success；验证固定的 openhongguo v1.0.8 peeled commit `1868fed07a6cbeb72fbef76d0730d89d7476ecde`、HEVC VPS/DPB 源码门禁、Go/WASM 构建以及 Pages/Workers runtime smoke。
+- 本提交使用发布规则要求的 commit message `release: prepare v0.1.32 final`，触发独立 GitHub Release workflow。正式 Release/Tag/资产只有在 publisher 成功后才能标记完成。
+- 仅发布维护仓库源代码快照与 build-info；不部署 Cloudflare Pages/Workers，不同步只读生产 fork `qmancf206/beixiaoguo-CF`。生产部署和真实客户端播放验收仍分开处理。
+
 ---
 
 ## 当前维护状态（2026-11-29；0.1.25）
