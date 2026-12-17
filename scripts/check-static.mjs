@@ -152,7 +152,7 @@ for (const file of ["scripts/build-openhongguo.mjs", "public/assets/app.js", "fu
   if (result.status !== 0) throw new Error("Syntax check failed: " + file + "\n" + result.stderr);
 }
 // Shared LAN handoff v1 contract: the public edge states its capability boundary.
-if (!worker.includes('"type": "device_list"') ||
+if (!worker.includes('type: "device_list"') ||
     !worker.includes('localNetworkDiscovery: false') ||
     !worker.includes('directTcp: false') ||
     !worker.includes('localBridgeRequired: true') ||
