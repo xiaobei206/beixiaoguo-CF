@@ -20,7 +20,7 @@
   let playerControlsTimer = 0;
   let deferredInstallPrompt = null;
   const DEBUG_STORAGE_KEY = "beixiaoguo.cf.debug-log";
-  const APP_VERSION = "0.1.34";
+  const APP_VERSION = "0.1.35";
   const EDGE_PREFETCH_COUNT = 6;
   const BROWSER_PRELOAD_COUNT = 3;
   const MAX_DEBUG_ENTRIES = 180;
@@ -2280,6 +2280,31 @@
     });
   }
 
+  function getHandoffSenderIdentity() {
+    const ua = navigator.userAgent || "";
+    const isIPad = /iPad/.test(ua) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+    const isIPhone = /iPhone|iPod/.test(ua);
+    const isAndroid = /Android/i.test(ua);
+    const senderPlatform = isIPad || isIPhone ? "ios" : (isAndroid ? "android" : "web");
+    const senderDeviceType = isIPad ? "tablet" : "phone";
+    const senderName = isIPad ? "iPad 浏览器" : (isIPhone ? "iPhone 浏览器" : (isAndroid ? "Android 浏览器" : "桌面浏览器"));
+    let senderDeviceId = "";
+    try {
+      senderDeviceId = localStorage.getItem("beixiaoguo.handoff.deviceID") || "";
+      if (!senderDeviceId) {
+        senderDeviceId = window.crypto && window.crypto.randomUUID
+          ? window.crypto.randomUUID()
+          : ("web-" + Date.now().toString(36) + "-" + Math.random().toString(36).slice(2));
+        localStorage.setItem("beixiaoguo.handoff.deviceID", senderDeviceId);
+      }
+    } catch (_) {
+      senderDeviceId = window.crypto && window.crypto.randomUUID
+        ? window.crypto.randomUUID()
+        : ("web-" + Date.now().toString(36));
+    }
+    return {sender_name:senderName,sender_device_id:senderDeviceId,sender_device_type:senderDeviceType,sender_platform:senderPlatform};
+  }
+
   async function openCastPicker() {
     const playback = state.playback;
     const episode = playback.episodes[playback.index];
@@ -2295,7 +2320,7 @@
       const result = await request("/api/v1/tv/devices");
       const devices = result.devices || [];
       if (!devices.length) {
-        content.innerHTML = '<div class="cast-empty">Cloudflare 轻量版无法从公共边缘节点发现家庭局域网电视。此功能需要原版 N1 或本地局域网助手。</div>';
+        content.innerHTML = '<div class="cast-empty">' + escapeHTML(result.message || "公共 Cloudflare 边缘函数无法访问家庭局域网。请使用同一局域网的 N1 或本地助手。") + '</div>';
         return;
       }
       content.innerHTML = devices.map((device) =>
@@ -2313,15 +2338,21 @@
               method:"POST",
               headers:{"Content-Type":"application/json"},
               body:JSON.stringify({
+                protocol:1,
                 device_id:button.dataset.deviceId,
                 series_id:playback.seriesId,
+                series_title:String(playback.seriesTitle || "").slice(0, 120),
                 episode:Number(episode.number) || playback.index + 1,
-                position_ms:Math.round(position * 1000)
+                position_ms:Math.round(position * 1000),
+                ...getHandoffSenderIdentity()
               })
             });
             if (reply.accepted) {
               $("#web-player").pause();
-              showToast("已交给 " + (reply.device_name || "电视") + " 播放");
+              const peerName = reply.device_name || "目标设备";
+              const title = reply.series_title ? "《" + reply.series_title + "》" : "";
+              const episodeText = reply.episode ? "第 " + reply.episode + " 集" : "";
+              showToast(reply.message || ("接力成功：" + peerName + " 已确认开始播放 " + title + episodeText));
               dialog.close();
             } else {
               button.disabled = false;

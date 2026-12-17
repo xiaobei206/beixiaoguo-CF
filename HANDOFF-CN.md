@@ -1,3 +1,11 @@
+### 2026-12-18 · v0.1.35 通用接力协议 v1 字段对齐
+
+- 已合入 main：Functions 的 `tv/devices` 返回统一协议版本/能力声明；`tv/handoff` 保留 `LOCAL_NETWORK_REQUIRED`，说明公共 Cloudflare 边缘不能直连家庭 LAN。
+- 网页发送端新增浏览器平台、类型、名称与本机 ID 元数据，并在负载中带 `protocol`、`series_title`、`sender_name`、`sender_device_id`、`sender_device_type`、`sender_platform`；回显优先使用接收端真实消息。
+- 变更后需执行 npm test 与 Pages/Workers runtime smoke，并分别核对 CF / CF Next 主线。维护仓库提交不代表部署 fork 已同步或 Cloudflare 实际生产环境已更新。
+
+---
+
 ### 2026-12-08 · v0.1.32 / openhongguo v1.0.8 发布候选
 
 - 维护仓库 main 已准备升级：应用 VERSION/package.json/API VERSION/前端 APP_VERSION/页脚与资源 cache key 同步到 0.1.32；默认 Go/WASM SDK 固定到自有正式 `openhongguo v1.0.8`，tag commit `1868fed07a6cbeb72fbef76d0730d89d7476ecde`。

@@ -1,3 +1,7 @@
+## [0.1.35] - 2026-12-18
+- 统一 Cloudflare 设备列表能力契约和浏览器接力 payload 字段；公共边缘明确标注本地网络发现/TCP 不可用，要求 N1 或本地助手承载实际链路。
+- 保留旧的真实能力边界；本轮变更需经过静态检查、Node 测试和 Pages/Workers runtime smoke，不把代码提交当作生产部署。
+
 ## [0.1.32] - 2026-12-08
 
 ### openhongguo v1.0.8：HEVC VPS/DPB-aware level normalization

@@ -1,4 +1,11 @@
-## 当前版本：v0.1.34（2026-12-15）
+## 当前版本：v0.1.35（2026-12-18）
+
+### 通用接力协议 v1 字段对齐
+- 设备列表 API 明确标记 `localNetworkDiscovery: false`、`directTcp: false`、`localBridgeRequired: true`，不把公共 Cloudflare 边缘伪装成家庭 LAN 设备发现器。
+- 浏览器接力命令按协议 v1 附带剧名、集数、毫秒进度与发送端设备元数据；成功提示优先采用接收端回执消息。
+- 真实 LAN 发现 / TCP 播放交接仍需 N1 或本地助手。此版本没有声称 CF Pages/Workers 已完成对电视的物理接力。
+
+
 
 ### OpenHongGuo v1.1.3：明文视频 DRM 误判修复
 

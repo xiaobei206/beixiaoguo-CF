@@ -1,3 +1,11 @@
+## [0.1.35] - 2026-12-18
+
+### 通用接力协议 v1 字段对齐（Cloudflare 边缘能力明确声明）
+- Pages Functions 与 Workers 共用 API 设备列表的协议声明：标准字段为 `protocol`、`deviceInfo`、`playbackAck`、`localNetworkDiscovery`、`directTcp` 与 `localBridgeRequired`。公共边缘仍明确不能直接访问用户家庭 LAN。
+- 浏览器接力请求增加 `protocol: 1`、剧名、集数、毫秒进度和发送端名称/设备 ID/类型/平台元数据；统一未来对接 N1 / 本地助手的字段契约。
+- 成功回显优先显示接收端的真实消息、设备名、剧名和集数；不能发现家庭网络设备时显示 API 给出的具体原因。
+- 本次只统一 Cloudflare API 契约与前端负载；不会伪称边缘 Worker 已实现原始 TCP 传输或 mDNS 发现，也不代表线上已部署。
+
 ## [0.1.34] - 2026-12-15
 
 ### OpenHongGuo v1.1.3：修复明文视频误判 DRM
