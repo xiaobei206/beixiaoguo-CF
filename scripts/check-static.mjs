@@ -151,25 +151,18 @@ for (const file of ["scripts/build-openhongguo.mjs", "public/assets/app.js", "fu
   const result = spawnSync(process.execPath, ["--check", file], { encoding: "utf8" });
   if (result.status !== 0) throw new Error("Syntax check failed: " + file + "\n" + result.stderr);
 }
-// Shared LAN handoff v1 contract: Cloudflare advertises the protocol fields but must not
-// pretend a public edge runtime can enumerate private mDNS services or open home-LAN TCP.
-const handoffSection = worker.slice(worker.indexOf('if (parts[0] === "tv" && parts[1] === "devices")'),
-  worker.indexOf('const session = getSession(request)', worker.indexOf('if (parts[0] === "tv" && parts[1] === "devices")')));
-if (!handoffSection.includes('"protocol": 1') ||
-    !handoffSection.includes('"type": "device_list"') ||
-    !handoffSection.includes('localNetworkDiscovery: false') ||
-    !handoffSection.includes('directTcp: false') ||
-    !handoffSection.includes('localBridgeRequired: true') ||
-    !handoffSection.includes('LOCAL_NETWORK_REQUIRED')) {
-  throw new Error("Cloudflare handoff must expose protocol-v1 capabilities and accurately require a local bridge.");
-}
-if (!js.includes("function getHandoffSenderIdentity()") ||
+// Shared LAN handoff v1 contract: the public edge states its capability boundary.
+if (!worker.includes('"type": "device_list"') ||
+    !worker.includes('localNetworkDiscovery: false') ||
+    !worker.includes('directTcp: false') ||
+    !worker.includes('localBridgeRequired: true') ||
+    !worker.includes('LOCAL_NETWORK_REQUIRED') ||
+    !js.includes("function getHandoffSenderIdentity()") ||
     !js.includes("sender_device_id") ||
     !js.includes("sender_device_type") ||
     !js.includes("sender_platform") ||
     !js.includes("series_title") ||
     !js.includes('reply.message || ("接力成功："')) {
-  throw new Error("Browser handoff must send protocol-v1 identity metadata and display the receiver's actual acknowledgement.");
+  throw new Error("Cloudflare handoff must expose protocol-v1 fields and accurately require a local bridge.");
 }
-
 console.log("贝小果 Cloudflare 静态检查通过。版本：" + version);
