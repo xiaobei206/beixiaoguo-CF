@@ -165,8 +165,8 @@ if (!worker.includes('type: "device_list"') ||
     !js.includes("function normalizeWebTvBase(raw)") ||
     !js.includes("beixiaoguo-device-info") ||
     !js.includes("application/x-www-form-urlencoded") ||
-    !js.includes("series_title") ||
-    !js.includes('reply.message || ("接力成功："')) {
-  throw new Error("Cloudflare handoff must expose protocol-v1 fields and accurately require a local bridge.");
+    !js.includes("seriesTitle") ||
+    !js.includes("showToast(reply.message||")) {
+  throw new Error("Cloudflare handoff must expose protocol-v1 fields and support direct local TV handoff.");
 }
 console.log("贝小果 Cloudflare 静态检查通过。版本：" + version);

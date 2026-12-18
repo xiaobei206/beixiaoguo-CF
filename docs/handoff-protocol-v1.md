@@ -1,50 +1,21 @@
-# 通用局域网接力协议 v1（Cloudflare 字段契约）
+# 通用局域网接力协议 v1：Cloudflare 网页直连电视
 
-此仓库的公共 Cloudflare Pages Functions / Workers 复用协议 v1 的字段约定，以便浏览器后续通过同一局域网的 N1 或本地助手完成真实接力。公共边缘函数自身不具备访问用户家庭 LAN 的 mDNS/TCP 网络路径。
+CF 网页只交接剧集标识、剧名、集数、播放进度和设备身份，电视自行解析、获取播放源并播放。任何接力路径均不传媒体 URL、签名地址、解密密钥或视频流，也不强制经 N1 中转。
 
-## 设备列表能力声明
+## 浏览器到电视的直接控制通道
 
-`GET /api/v1/tv/devices` 在 Cloudflare 上返回空列表，并明确能力边界：
+浏览器不能使用原始 TCP Socket 或自动浏览 mDNS；因此网页提供手动电视地址输入，通过电视局域网 HTTP 接收器传输控制信息：
 
-```json
-{
-  "protocol": 1,
-  "type": "device_list",
-  "devices": [],
-  "capabilities": {
-    "deviceInfo": "device_info/device_info_ack",
-    "playbackAck": "play_ack",
-    "localNetworkDiscovery": false,
-    "directTcp": false,
-    "localBridgeRequired": true
-  },
-  "message": "公共 Cloudflare 边缘函数无法访问你的家庭局域网 mDNS/TCP。"
-}
-```
+- 电视需要运行支持浏览器直连的 hongguoTV / hongguoTV-next，并在前台打开「设备接力」页面。页面显示局域网 IPv4 地址、HTTP 端口 `38764` 和设备编号。
+- 用户点击「检查电视」后，浏览器在新窗口内向 `http://电视IP:38764/api/v1/tv/device-info?transferId=...` 发起无副作用查询。电视以 HTML `postMessage` 回送 `device_info_ack`，不触发播放。
+- 浏览器随后以 `application/x-www-form-urlencoded` 直接 POST 到 `http://电视IP:38764/api/v1/tv/handoff`，包括 `protocol=1`、`type=play`、`transferId`、`targetDeviceId`、`seriesId`、`seriesTitle`、`episode`、`positionMs`、发送方身份和电视页面显示的 `pairingCode`。
+- 电视校验目标设备 ID、接力码、重复 transferId、集数 1–100000、进度 0–7 天和请求大小不超过 8 KiB，然后调用电视本地播放器。页面通过 `window.opener.postMessage` 返回回执；网页仅在 transferId/设备 ID 匹配且 `accepted=true`、`state=playing` 时提示成功。
+- 浏览器可能阻止弹窗或本地网络访问；这类情况必须明确报错，不能伪报成功。网页不自动扫描 mDNS，用户需填写电视显示的地址和编号。
 
-## 播放负载（浏览器至本地助手）
+## Cloudflare API 边界
 
-当用户浏览器通过 N1 / 本地助手进行接力时，采用与 Android / iOS / TV 相同的字段名，Web 的 HTTP API 使用 snake_case 映射：
+`GET /api/v1/tv/devices` 只声明功能能力，不谎称 Cloudflare 边缘环境能扫描家庭 LAN。`POST /api/v1/tv/handoff` 返回 `DIRECT_TV_CONNECTION_REQUIRED`，用于防止误将 CF 当作控制/媒体中转。真正的网页接力请求是浏览器向电视本地 HTTP 端口直发，**不需要 N1**。
 
-```json
-{
-  "protocol": 1,
-  "device_id": "target-stable-device-id",
-  "series_id": "series-key",
-  "series_title": "短剧名",
-  "episode": 5,
-  "position_ms": 83000,
-  "sender_name": "iPhone 浏览器",
-  "sender_device_id": "stable-browser-install-id",
-  "sender_device_type": "phone",
-  "sender_platform": "ios"
-}
-```
+## 原生客户端协议
 
-N1 负责将请求转成 TCP JSON-lines `play`，并校验目标 ID / `transferId`。对端返回 `play_ack` 后，如果包含 `state`，只有 `playing` 可作为成功；重复、失败、取消或超时不算成功。设备查询必须使用独立、无副作用的 `device_info/device_info_ack`。
-
-## 安全与部署边界
-
-- 协议 v1，TCP JSON line 最大 8KiB；集数 1–100000；播放位置 0 到七天（毫秒）。
-- 只传剧集标识、剧名、集数、进度与设备元数据，不传视频直链或解密密钥。
-- 本仓库的 CF Functions 只声明/返回云端能力；实际 LAN 发现、TCP 和播放回执须由同 LAN 的 N1/本地助手完成。当前不宣称 CF 页面本身已实现直连投屏。
+iOS、Android 和 N1 Go 服务继续使用 TCP JSON-lines，使用同一协议 v1 的 `device_info/device_info_ack`、`play/play_ack` 字段约定、8 KiB 上限、1–100000 集和七天进度上限。网页传输仅是该控制字段的 HTTP 表单适配，不经过视频流。
