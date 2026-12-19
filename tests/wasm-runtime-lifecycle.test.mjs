@@ -29,3 +29,5 @@ test("Go runtime observer reports an exit at most once", async () => {
   const notified = watchGoRuntimeExit(runPromise, () => { count++; });
   resolveRun(); await runPromise; await Promise.resolve();
   assert.equal(notified(), true); assert.equal(count, 1);
+
+});

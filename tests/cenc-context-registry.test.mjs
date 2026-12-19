@@ -35,3 +35,5 @@ test("active fetch context has a bounded idle fallback and idempotent release", 
   assert.equal(registry.size, 0);
   release();
   assert.equal(registry.size, 0);
+
+});
