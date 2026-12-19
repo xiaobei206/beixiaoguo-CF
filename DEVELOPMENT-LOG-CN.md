@@ -1,3 +1,10 @@
+## [0.1.37] - 2026-12-19
+
+- CENC：补齐 MP4 box/IV/auxiliary info/stsc/subsample 边界检查，新增带租约的 WASM layout 注册、singleflight 与有界容量；Range 流在结束/取消/错误后释放 lease。
+- WASM：检测 Go runtime 异常退出、清理失效 CENC API/Promise，校验 OpenHongGuo instantiate result 与 exports；Workers smoke 新增 runtime recovery probe。
+- Web：修复 DEBUG 换行、画质预取缓存、切集 AbortSignal、Toast/复制 fallback、电视 message origin 校验和重复 ended 监听；补上观看进度与播放偏好记忆、30 集分段选集与统一诊断包。
+- 新增三组回归测试。完整 Linux/Windows npm test、Pages bundle/runtime smoke、Workers dry-run/runtime smoke 尚需由本提交的 GitHub Actions 确认；不据此宣称已完成生产部署或实机播放验收。
+
 ## [0.1.35] - 2026-12-18
 - 统一 Cloudflare 设备列表能力契约和浏览器接力 payload 字段；公共边缘明确标注本地网络发现/TCP 不可用，要求 N1 或本地助手承载实际链路。
 - 保留旧的真实能力边界；本轮变更需经过静态检查、Node 测试和 Pages/Workers runtime smoke，不把代码提交当作生产部署。

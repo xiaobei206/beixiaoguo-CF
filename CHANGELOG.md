@@ -1,3 +1,14 @@
+## [0.1.37] - 2026-12-19
+
+### CENC 边缘解密、WASM 生命周期与播放器稳定性
+
+- CENC 解析补齐 MP4 顶层 box 数量、IV/constant IV、senc/saiz/saio、stsc 单调性和 subsample 范围校验；避免畸形媒体元数据触发越界或错误解密。
+- Go/WASM CENC 上下文增加租约、同 token singleflight、有限容量与安全数值校验；解密 Range 流在正常完成、取消或错误时统一释放租约。
+- WASM 运行时退出时清理失效 Promise/API，并增强 OpenHongGuo 的实例 exports 校验及退出状态记录；Workers smoke 新增异常退出后的恢复探测。
+- 浏览器端修复诊断日志换行、画质预取缓存命中、切集监听器取消、Toast 顶层弹窗遮挡、复制回退、电视回执来源校验、重复 ended 监听等问题；补充续播进度、播放偏好记忆和长剧分段选集。
+- 新增 WASM 生命周期、CENC 上下文注册表和解密流的回归测试。完整 Linux/Windows CI 与 Pages/Workers runtime smoke 结果以本提交的 Actions 为准。
+- 本 Release 仅发布维护仓库源码及构建元数据；不自动同步只读部署 fork `qmancf206/beixiaoguo-CF`，也不执行 Cloudflare Pages/Workers 生产部署。真实浏览器、上游媒体和生产 health 仍需单独验收。
+
 ## 0.1.36 — 网页直接接力到电视
 
 - CF 网页增加电视 IP/端口/接力码输入、无副作用 `device_info_ack` 检查、直接 HTTP 表单发送及真实 `play_ack` 校验。播放信息送往电视本地接收器，电视自己解析和播放，不要求 N1、不转发视频。

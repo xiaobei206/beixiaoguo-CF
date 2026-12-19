@@ -121,23 +121,30 @@ func (l *Layout) Decrypt(buf []byte, fileOffset int64) {
 	i := l.firstSampleEndingAfter(fileOffset)
 	for ; i < len(l.samples) && l.samples[i].offset < end; i++ {
 		s := l.samples[i]
+		if s.offset < 0 || s.size <= 0 || s.size > math.MaxInt64-s.offset {
+			continue
+		}
+		sampleEnd := s.offset + s.size
 		if s.subsamples == nil {
 			a := max64(fileOffset, s.offset)
-			b := min64(end, s.offset+s.size)
-			l.xor(buf[a-fileOffset:b-fileOffset], s.iv, a-s.offset)
+			b := min64(end, sampleEnd)
+			if a < b { l.xor(buf[a-fileOffset:b-fileOffset], s.iv, a-s.offset) }
 			continue
 		}
 		pos := s.offset
 		streamOffset := int64(0)
 		for _, sub := range s.subsamples {
+			if pos >= sampleEnd || sub.clear < 0 || sub.encrypted < 0 || sub.clear > sampleEnd-pos {
+				break
+			}
 			pos += sub.clear
-			encEnd := pos + sub.encrypted
+			encLen := sub.encrypted
+			if encLen > sampleEnd-pos { encLen = sampleEnd - pos }
+			encEnd := pos + encLen
 			a := max64(fileOffset, pos)
 			b := min64(end, encEnd)
-			if a < b {
-				l.xor(buf[a-fileOffset:b-fileOffset], s.iv, streamOffset+(a-pos))
-			}
-			streamOffset += sub.encrypted
+			if a < b { l.xor(buf[a-fileOffset:b-fileOffset], s.iv, streamOffset+(a-pos)) }
+			streamOffset += encLen
 			pos = encEnd
 		}
 	}
@@ -185,7 +192,13 @@ func findMoov(total int64, fetch Fetch) (int64, []byte, error) {
 		headCount = int64(len(head))
 	}
 
+	const maxTopLevelBoxes = 100_000
+	boxesVisited := 0
 	for offset := int64(0); offset+8 <= total; {
+		boxesVisited++
+		if boxesVisited > maxTopLevelBoxes {
+			return 0, nil, fmt.Errorf("%w: too many top-level boxes without moov", ErrBadMP4)
+		}
 		var header []byte
 		if offset+16 <= int64(len(head)) {
 			header = head[offset : offset+16]
@@ -253,6 +266,7 @@ type track struct {
 	subs        [][]subsample
 	senc        bool
 	saizDefault int
+	saizCount   int64
 	saizSizes   []byte
 	saioOffsets []int64
 	stsc        []int64
@@ -311,11 +325,16 @@ func parseTrak(trakBox *box, moovOffset int64, fetch Fetch) ([]sample, error) {
 		p := tenc.bodyAt
 		t.isProtected = tenc.buf[p+6] != 0
 		t.ivSize = int(tenc.buf[p+7])
-		if t.isProtected && t.ivSize == 0 && tenc.bodyCount() >= 25 {
+		if t.isProtected && t.ivSize != 0 && t.ivSize != 8 && t.ivSize != 16 {
+			return nil, fmt.Errorf("%w: unsupported per-sample IV size %d", ErrBadMP4, t.ivSize)
+		}
+		if t.isProtected && t.ivSize == 0 {
+			if tenc.bodyCount() < 25 { return nil, fmt.Errorf("%w: missing constant IV", ErrBadMP4) }
 			n := int(tenc.buf[p+24])
-			if tenc.bodyCount() >= 25+n {
-				t.constIV = append([]byte(nil), tenc.buf[p+25:p+25+n]...)
+			if (n != 8 && n != 16) || tenc.bodyCount() < 25+n {
+				return nil, fmt.Errorf("%w: invalid constant IV length %d", ErrBadMP4, n)
 			}
+			t.constIV = append([]byte(nil), tenc.buf[p+25:p+25+n]...)
 		}
 		child.rename("free")
 	}
@@ -327,6 +346,14 @@ func parseTrak(trakBox *box, moovOffset int64, fetch Fetch) ([]sample, error) {
 		return nil, nil
 	}
 
+	hasSenc := false
+	for _, child := range stbl.children(0) {
+		if child.typ == "senc" { hasSenc = true; break }
+	}
+	var pendingSenc *struct {
+		buf       []byte
+		at, count int
+	}
 	for _, child := range stbl.children(0) {
 		p0, count := child.bodyAt, child.bodyCount()
 		switch child.typ {
@@ -388,11 +415,13 @@ func parseTrak(trakBox *box, moovOffset int64, fetch Fetch) ([]sample, error) {
 				}
 			}
 		case "senc":
-			if err := parseSenc(&t, child.buf, p0, count); err != nil {
-				return nil, err
+			if pendingSenc != nil {
+				return nil, fmt.Errorf("%w: multiple senc boxes", ErrBadMP4)
 			}
+			pendingSenc = &struct{ buf []byte; at, count int }{buf: child.buf, at: p0, count: count}
 			child.rename("free")
 		case "saiz":
+			if hasSenc { child.rename("free"); continue }
 			if count < 4 {
 				return nil, fmt.Errorf("%w: bad saiz box", ErrBadMP4)
 			}
@@ -405,14 +434,19 @@ func parseTrak(trakBox *box, moovOffset int64, fetch Fetch) ([]sample, error) {
 			}
 			t.saizDefault = int(child.buf[p0+p])
 			n := be32(child.buf, p0+p+1)
+			if n > maxSamples {
+				return nil, fmt.Errorf("%w: invalid saiz sample count", ErrBadMP4)
+			}
+			t.saizCount = n
 			if t.saizDefault == 0 {
-				if n > maxSamples || int64(count) < int64(p+5)+n {
+				if int64(count) < int64(p+5)+n {
 					return nil, fmt.Errorf("%w: invalid saiz sample count", ErrBadMP4)
 				}
 				t.saizSizes = append([]byte(nil), child.buf[p0+p+5:p0+p+5+int(n)]...)
 			}
 			child.rename("free")
 		case "saio":
+			if hasSenc { child.rename("free"); continue }
 			if count < 4 {
 				return nil, fmt.Errorf("%w: bad saio box", ErrBadMP4)
 			}
@@ -446,7 +480,11 @@ func parseTrak(trakBox *box, moovOffset int64, fetch Fetch) ([]sample, error) {
 			child.rename("free")
 		}
 	}
-	if !t.senc {
+	if pendingSenc != nil {
+		if err := parseSenc(&t, pendingSenc.buf, pendingSenc.at, pendingSenc.count); err != nil {
+			return nil, err
+		}
+	} else {
 		if err := readAux(&t, moovOffset, entry.buf, fetch); err != nil {
 			return nil, err
 		}
@@ -461,6 +499,9 @@ func parseSenc(t *track, b []byte, at, count int) error {
 	t.senc = true
 	flags := be32(b, at) & 0xffffff
 	n := be32(b, at+4)
+	if n != int64(len(t.sizes)) {
+		return fmt.Errorf("%w: senc sample count %d does not match stsz %d", ErrBadMP4, n, len(t.sizes))
+	}
 	return readInfo(t, b, at+8, count-8, n, flags&2 != 0, nil)
 }
 
@@ -474,8 +515,16 @@ func readInfo(t *track, b []byte, base, length int, n int64, subsamples bool, si
 	p := 0
 	for k := 0; k < count; k++ {
 		start := p
+		entryLimit := length
+		if sizes != nil {
+			entrySize := sizes(k)
+			if entrySize < t.ivSize || (entrySize > t.ivSize && entrySize < t.ivSize+2) || start+entrySize > length {
+				return fmt.Errorf("%w: invalid saiz entry size", ErrBadMP4)
+			}
+			entryLimit = start + entrySize
+		}
 		if t.ivSize > 0 {
-			if p+t.ivSize > length {
+			if p+t.ivSize > entryLimit {
 				return fmt.Errorf("%w: sample IV is short", ErrBadMP4)
 			}
 			t.ivs[k] = parseIV(b, base+p, t.ivSize)
@@ -488,12 +537,12 @@ func readInfo(t *track, b []byte, base, length int, n int64, subsamples bool, si
 			hasSubsamples = sizes(k) > t.ivSize
 		}
 		if hasSubsamples {
-			if p+2 > length {
+			if p+2 > entryLimit {
 				return fmt.Errorf("%w: subsample count is short", ErrBadMP4)
 			}
 			m := be16(b, base+p)
 			p += 2
-			if int64(p)+6*int64(m) > int64(length) {
+			if int64(p)+6*int64(m) > int64(entryLimit) {
 				return fmt.Errorf("%w: subsample entries are short", ErrBadMP4)
 			}
 			t.subs[k] = make([]subsample, m)
@@ -506,10 +555,7 @@ func readInfo(t *track, b []byte, base, length int, n int64, subsamples bool, si
 			}
 		}
 		if sizes != nil {
-			p = start + sizes(k)
-			if p > length {
-				return fmt.Errorf("%w: saiz entry exceeds auxiliary data", ErrBadMP4)
-			}
+			p = entryLimit
 		}
 	}
 	return nil
@@ -522,16 +568,18 @@ func readAux(t *track, moovOffset int64, moov []byte, fetch Fetch) error {
 	if len(t.sizes) == 0 {
 		return fmt.Errorf("%w: encrypted track has no samples", ErrBadMP4)
 	}
+	if t.saizCount != int64(len(t.sizes)) {
+		return fmt.Errorf("%w: saiz sample count %d does not match stsz %d", ErrBadMP4, t.saizCount, len(t.sizes))
+	}
+	if t.saizDefault == 0 && len(t.saizSizes) != len(t.sizes) {
+		return fmt.Errorf("%w: saiz table length does not match stsz", ErrBadMP4)
+	}
 	var total int64
 	sizeAt := func(k int) int {
-		switch {
-		case t.saizDefault != 0:
+		if t.saizDefault != 0 {
 			return t.saizDefault
-		case k < len(t.saizSizes):
-			return int(t.saizSizes[k])
-		default:
-			return t.ivSize
 		}
+		return int(t.saizSizes[k])
 	}
 	for k := range t.sizes {
 		n := int64(sizeAt(k))
@@ -558,23 +606,32 @@ func readAux(t *track, moovOffset int64, moov []byte, fetch Fetch) error {
 }
 
 func addSamples(t *track) ([]sample, error) {
-	if len(t.stsc) == 0 || len(t.offsets) == 0 {
+	if len(t.stsc) == 0 || len(t.stsc)%2 != 0 || len(t.offsets) == 0 {
 		return nil, fmt.Errorf("%w: no sample chunks", ErrBadMP4)
 	}
-	if len(t.ivs) < len(t.sizes) {
+	if len(t.ivs) != len(t.sizes) {
 		return nil, fmt.Errorf("%w: %d IVs for %d samples", ErrBadMP4, len(t.ivs), len(t.sizes))
 	}
 	out := make([]sample, 0, len(t.sizes))
 	sampleIndex := 0
+	totalChunks := int64(len(t.offsets))
+	prevFirstChunk := int64(0)
 	for entry := 0; entry < len(t.stsc); entry += 2 {
-		first := int(t.stsc[entry]) - 1
+		firstOneBased := t.stsc[entry]
 		perChunk := t.stsc[entry+1]
+		if firstOneBased < 1 || firstOneBased > totalChunks ||
+			(entry == 0 && firstOneBased != 1) || firstOneBased <= prevFirstChunk ||
+			perChunk <= 0 || perChunk > maxSamples {
+			return nil, fmt.Errorf("%w: invalid stsc entry", ErrBadMP4)
+		}
+		first := int(firstOneBased) - 1
 		last := len(t.offsets)
 		if entry+2 < len(t.stsc) {
-			last = int(t.stsc[entry+2]) - 1
-		}
-		if perChunk < 0 || perChunk > maxSamples {
-			return nil, fmt.Errorf("%w: invalid samples-per-chunk value", ErrBadMP4)
+			nextFirst := t.stsc[entry+2]
+			if nextFirst <= firstOneBased || nextFirst > totalChunks {
+				return nil, fmt.Errorf("%w: non-monotonic stsc", ErrBadMP4)
+			}
+			last = int(nextFirst) - 1
 		}
 		for chunk := maxInt(first, 0); chunk < last && chunk < len(t.offsets); chunk++ {
 			offset := t.offsets[chunk]
@@ -585,6 +642,13 @@ func addSamples(t *track) ([]sample, error) {
 				}
 				var subs []subsample
 				if t.subs[sampleIndex] != nil {
+					covered := int64(0)
+					for _, sub := range t.subs[sampleIndex] {
+						if sub.clear < 0 || sub.encrypted < 0 || sub.clear > size-covered || sub.encrypted > size-covered-sub.clear {
+							return nil, fmt.Errorf("%w: subsamples exceed sample size", ErrBadMP4)
+						}
+						covered += sub.clear + sub.encrypted
+					}
 					subs = append(make([]subsample, 0, len(t.subs[sampleIndex])), t.subs[sampleIndex]...)
 				}
 				out = append(out, sample{
@@ -594,6 +658,7 @@ func addSamples(t *track) ([]sample, error) {
 				sampleIndex++
 			}
 		}
+		prevFirstChunk = firstOneBased
 	}
 	if sampleIndex != len(t.sizes) {
 		return nil, fmt.Errorf("%w: chunks hold %d of %d samples", ErrBadMP4, sampleIndex, len(t.sizes))

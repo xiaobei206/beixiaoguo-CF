@@ -1,6 +1,12 @@
-## 当前版本：v0.1.35（2026-12-18）
+## 当前版本：v0.1.37（2026-12-19）
 
-### 通用接力协议 v1 字段对齐
+### CENC/播放链路稳定性维护
+- 加固 CENC MP4 元数据边界、Go/WASM 布局租约、同 token 并发解析与 Range 流取消清理。
+- 强化 WASM 运行时退出检测/恢复，并修正播放器日志、画质预取、切集监听、Toast 与复制回退。
+- 增加播放进度续播、默认倍速/画质/自动连播记忆、长剧分段选集和统一诊断包。
+- 本版本先以维护仓库 CI、Pages Functions/Workers 构建及 runtime smoke 为准；GitHub Release 不代表部署 fork 已同步或生产 Cloudflare 已更新。
+
+### v0.1.35 历史记录：通用接力协议 v1 字段对齐
 - 设备列表 API 明确标记 `localNetworkDiscovery: false`、`directTcp: false`、`localBridgeRequired: true`，不把公共 Cloudflare 边缘伪装成家庭 LAN 设备发现器。
 - 浏览器接力命令按协议 v1 附带剧名、集数、毫秒进度与发送端设备元数据；成功提示优先采用接收端回执消息。
 - 真实 LAN 发现 / TCP 播放交接仍需 N1 或本地助手。此版本没有声称 CF Pages/Workers 已完成对电视的物理接力。

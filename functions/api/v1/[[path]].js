@@ -2,10 +2,12 @@ import "../../openhongguo-runtime.js";
 import { loadSeriesDetail } from "../../series-detail.js";
 import { createClient, SearchFilter } from "openhongguo";
 import { ensureCencRuntime } from "../../cenc-runtime.js";
+import { createCencContextRegistry } from "../../cenc-context-registry.js";
+import { createDecryptedMediaStream } from "../../decrypted-media-stream.js";
 import { openMediaSession, parseByteRange, parseContentRange, safeMediaSource, sealMediaSession } from "../../media-session.js";
 import { resolveMediaSourceForDiagnostic } from "../../media-source-diagnostic.js";
 
-const VERSION = "0.1.36";
+const VERSION = "0.1.37";
 const MAX_CLIENTS = 128;
 const MAX_PROFILES = 256;
 const clients = new Map();
@@ -13,7 +15,7 @@ const clientDebugContexts = new Map();
 const sessionQueues = new Map();
 const profiles = new Map();
 const debugLogs = new Map();
-const cencFetchContexts = new Map();
+const cencFetchContexts = createCencContextRegistry({ maxEntries: 32, idleTtlMs: 120000 });
 const mediaMetadataCache = new Map();
 const MAX_DEBUG_SESSIONS = 128;
 const MAX_DEBUG_EVENTS = 240;
@@ -25,21 +27,33 @@ function sanitizeDebugMessage(value) {
     .replace(/https?:\/\/[^\s"'<>]+/gi, (raw) => {
       try { const u = new URL(raw); return u.origin + u.pathname; } catch (_) { return "[URL]"; }
     })
-    .replace(/(authorization|cookie|set-cookie|token|secret|password|session)(\s*[:=]\s*)[^\s,;]+/gi, "$1$2[REDACTED]")
+    .replace(/(authorization|cookie|set-cookie|token|secret|password|session|clear[_-]?key(?:[_-]?hex)?|key[_-]?hex|kids?|sign(?:ature)?)(\s*[:=]\s*)[^\s,;]+/gi, "$1$2[REDACTED]")
     .replace(/[A-Za-z0-9_-]{48,}/g, "[LONG_TOKEN]")
     .slice(0, 420);
+}
+function isSensitiveDebugKey(key) {
+  const normalized = String(key || "").toLowerCase().replace(/[^a-z0-9]/g, "");
+  return ["authorization", "cookie", "setcookie", "token", "secret", "password", "session",
+    "clearkey", "clearkeyhex", "key", "keyhex", "kid", "kids", "sign", "signature", "license",
+    "licenseresponse"].includes(normalized);
+}
+function sanitizeDebugDetail(key, value, depth = 0) {
+  if (isSensitiveDebugKey(key)) return "[REDACTED]";
+  if (typeof value === "string") return sanitizeDebugMessage(value);
+  if (value == null || typeof value === "number" || typeof value === "boolean") return value;
+  if (Array.isArray(value)) return value.slice(0, 12).map((item) => sanitizeDebugDetail("", item, depth + 1));
+  if (typeof value === "object") {
+    if (depth >= 2) return "[object]";
+    return Object.fromEntries(Object.entries(value).slice(0, 12).map(([nestedKey, nestedValue]) =>
+      [nestedKey, sanitizeDebugDetail(nestedKey, nestedValue, depth + 1)]
+    ));
+  }
+  return "[object]";
 }
 function debugRecord(session, level, event, detail = {}, trace = null) {
   const now = Date.now();
   const cleanDetail = {};
-  for (const [key, value] of Object.entries(detail || {})) {
-    if (typeof value === "string") cleanDetail[key] = sanitizeDebugMessage(value);
-    else if (value && typeof value === "object" && !Array.isArray(value)) {
-      cleanDetail[key] = Object.fromEntries(Object.entries(value).slice(0, 12).map(([k, v]) =>
-        [k, typeof v === "string" ? sanitizeDebugMessage(v) : (v == null || ["number","boolean"].includes(typeof v) ? v : "[object]")]
-      ));
-    } else if (value == null || ["number","boolean"].includes(typeof value)) cleanDetail[key] = value;
-  }
+  for (const [key, value] of Object.entries(detail || {})) cleanDetail[key] = sanitizeDebugDetail(key, value);
   const entry = { time: new Date(now).toISOString(), level, event, ...cleanDetail };
   if (Array.isArray(trace)) {
     trace.push(entry);
@@ -84,6 +98,10 @@ function runtimeDiagnostics() {
     sdkBuild: sdkBuildDiagnostics(),
     initialized: !!globalThis.__openhongguo,
     exited: !!go?.exited || !!state.exited,
+    goExited: !!go?.exited,
+    runStatus: String(state.runStatus || (go?.exited ? "exited" : "unknown")),
+    instantiateResultKind: String(state.instantiateResultKind || "unknown"),
+    instanceHasExports: state.instanceHasExports === true,
     generation: Number(state.generation || globalThis.__BXG_OPENHONGGUO_GENERATION) || 0,
     startedAt: state.startedAt || null,
     exitedAt: state.exitedAt || null,
@@ -173,6 +191,12 @@ function fetchTransport(session, debugContext) {
     }
   };
 }
+function isGoRuntimeFailureMessage(message) {
+  const value = String(message || "");
+  return /Go program has already exited/i.test(value) ||
+    /Cannot read properties of undefined \(reading ['"]exports['"]\)/i.test(value) ||
+    /Cannot read properties of null \(reading ['"]exports['"]\)/i.test(value);
+}
 function profileStore(session) {
   return {
     async load() {
@@ -194,7 +218,10 @@ function profileStore(session) {
   };
 }
 async function getClient(session, trace = null) {
-  if (globalThis.__BXG_OPENHONGGUO_GO?.exited) {
+  const go = globalThis.__BXG_OPENHONGGUO_GO;
+  const state = globalThis.__BXG_OPENHONGGUO_STATE || {};
+  if (go?.exited || state.exited) {
+    if (go) go.exited = true;
     debugRecord(session, "warn", "wasm.runtime.exited", runtimeDiagnostics(), trace);
     clients.clear();
     clientDebugContexts.clear();
@@ -223,29 +250,88 @@ async function getClient(session, trace = null) {
   trimMap(clients, MAX_CLIENTS, (key) => clientDebugContexts.delete(key));
   return client;
 }
-async function callClient(session, method, trace, ...args) {
-  // A cached SDK client carries one request-scoped trace context. Serialize
-  // calls for the same browser session so concurrent UI requests cannot
-  // overwrite each other's edge diagnostics.
-  const previous = sessionQueues.get(session) || Promise.resolve();
-  let release;
-  const gate = new Promise((resolve) => { release = resolve; });
-  const queued = previous.catch(() => {}).then(() => gate);
-  sessionQueues.set(session, queued);
-  await previous.catch(() => {});
+function createRequestAbortError() {
+  const error = new Error("request aborted");
+  error.name = "AbortError";
+  return error;
+}
+function releaseSessionSlot(session, queueState) {
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    const next = queueState.high.shift() || queueState.low.shift();
+    if (next) next();
+    else {
+      queueState.running = false;
+      if (sessionQueues.get(session) === queueState) sessionQueues.delete(session);
+    }
+  };
+}
+function acquireSessionSlot(session, priority = "high", signal = null) {
+  let queueState = sessionQueues.get(session);
+  if (!queueState) {
+    queueState = { running: false, high: [], low: [] };
+    sessionQueues.set(session, queueState);
+  }
+  if (!queueState.running) {
+    queueState.running = true;
+    if (signal && signal.aborted) {
+      queueState.running = false;
+      if (sessionQueues.get(session) === queueState) sessionQueues.delete(session);
+      return Promise.reject(createRequestAbortError());
+    }
+    return Promise.resolve(releaseSessionSlot(session, queueState));
+  }
+  return new Promise((resolve, reject) => {
+    if (signal && signal.aborted) { reject(createRequestAbortError()); return; }
+    let settled = false;
+    const bucket = priority === "low" ? queueState.low : queueState.high;
+    const onAbort = () => {
+      if (settled) return;
+      const index = bucket.indexOf(grant);
+      if (index >= 0) bucket.splice(index, 1);
+      settled = true;
+      if (signal) signal.removeEventListener("abort", onAbort);
+      reject(createRequestAbortError());
+    };
+    const grant = () => {
+      if (settled) return;
+      settled = true;
+      if (signal) signal.removeEventListener("abort", onAbort);
+      if (signal && signal.aborted) {
+        releaseSessionSlot(session, queueState)();
+        reject(createRequestAbortError());
+        return;
+      }
+      resolve(releaseSessionSlot(session, queueState));
+    };
+    if (signal) signal.addEventListener("abort", onAbort, { once: true });
+    bucket.push(grant);
+  });
+}
+async function callClientWithOptions(session, method, trace, callOptions, ...args) {
+  const priority = callOptions && callOptions.priority === "low" ? "low" : "high";
+  const signal = callOptions && callOptions.signal || null;
+  const release = await acquireSessionSlot(session, priority, signal);
   try {
     for (let attempt = 0; attempt < 2; attempt++) {
+      if (signal && signal.aborted) throw createRequestAbortError();
       const client = await getClient(session, trace);
+      if (signal && signal.aborted) throw createRequestAbortError();
       try {
-        return await client[method](...args);
+        const result = await client[method](...args);
+        if (signal && signal.aborted) throw createRequestAbortError();
+        return result;
       } catch (error) {
+        if (signal && signal.aborted) throw createRequestAbortError();
         const message = String(error?.message || error);
-        if (attempt === 0 && /Go program has already exited/i.test(message)) {
+        if (attempt === 0 && isGoRuntimeFailureMessage(message)) {
           debugRecord(session, "error", "wasm.call.after-exit", {
-            method, message, runtime: runtimeDiagnostics()
+            method,
+            failureClass: /exports/i.test(message) ? "wasm-instance-unavailable" : "go-program-exited",
+            message, runtime: runtimeDiagnostics()
           }, trace);
-          // Mark the module-level runtime so the next createClient() discards
-          // its stale JS API and instantiates a fresh Go/WASM runtime.
           const go = globalThis.__BXG_OPENHONGGUO_GO;
           if (go) go.exited = true;
           const previousState = globalThis.__BXG_OPENHONGGUO_STATE || {};
@@ -253,6 +339,7 @@ async function callClient(session, method, trace, ...args) {
             ...previousState,
             generation: Number(previousState.generation || globalThis.__BXG_OPENHONGGUO_GENERATION) || 0,
             exited: true,
+            runStatus: "callback-failed",
             exitedAt: Date.now(),
             error: sanitizeDebugMessage(message),
           };
@@ -269,8 +356,10 @@ async function callClient(session, method, trace, ...args) {
     const context = clientDebugContexts.get(session);
     if (context) context.trace = null;
     release();
-    if (sessionQueues.get(session) === queued) sessionQueues.delete(session);
   }
+}
+async function callClient(session, method, trace, ...args) {
+  return callClientWithOptions(session, method, trace, { priority: "high" }, ...args);
 }
 
 async function proxyCoverImageUncached(target, method, session, trace, userAgent) {
@@ -428,10 +517,6 @@ async function prewarmProtectedMediaBatch(items,request,env,debugSession,trace,r
   return {stored,skipped,failed};
 }
 function rememberMapValue(map,key,value,limit){map.delete(key);map.set(key,value);while(map.size>limit)map.delete(map.keys().next().value);}
-function rememberCencContext(token,session,total){
-  const now=Date.now();for(const [key,value] of cencFetchContexts)if(value.exp<=now)cencFetchContexts.delete(key);
-  rememberMapValue(cencFetchContexts,token,{sources:session.sources,total,exp:session.exp},32);
-}
 async function openMediaRangeResponse(session,start,end,expectedTotal=null){
   if(!Number.isSafeInteger(start)||!Number.isSafeInteger(end)||start<0||end<start)throw new Error("invalid upstream media range");
   const expectedLength=end-start+1;let lastError=null;
@@ -487,30 +572,6 @@ async function mediaFileSize(token,session){
   if(bytes.byteLength!==1||total<=0)throw new Error("unable to determine media file size");
   rememberMapValue(mediaMetadataCache,token,{total,exp:session.exp},64);return total;
 }
-function decryptedMediaStream(reader,token,start,expectedLength,cenc,firstChunk,debugSession,episodeId,trace){
-  let position=start,remaining=expectedLength,initial=firstChunk;
-  return new ReadableStream({
-    async pull(controller){
-      try{
-        let chunk,alreadyDecrypted=false;
-        if(initial!==null){chunk=initial;initial=null;alreadyDecrypted=true;}
-        else{
-          if(remaining===0){controller.close();return;}
-          const result=await reader.read();
-          if(result.done){if(remaining!==0){const error=new Error("upstream ended before Range completion");debugRecord(debugSession,"error","media.cenc.stream.truncated",{episodeId,offset:position,remainingBytes:remaining,message:error.message},trace);controller.error(error);}else controller.close();return;}
-          if(!result.value?.byteLength)return;
-          chunk=result.value instanceof Uint8Array?result.value:new Uint8Array(result.value);
-        }
-        if(chunk.byteLength>remaining){chunk=chunk.subarray(0,remaining);void reader.cancel().catch(()=>{});}
-        if(chunk.byteLength===0){if(remaining===0)controller.close();return;}
-        if(!alreadyDecrypted&&cenc.decrypt(token,position,chunk)!==true)throw new Error("CENC layout unavailable in this edge isolate");
-        position+=chunk.byteLength;remaining-=chunk.byteLength;controller.enqueue(chunk);
-        if(remaining===0){controller.close();void reader.cancel().catch(()=>{});}
-      }catch(error){debugRecord(debugSession,"error","media.cenc.stream.failed",{episodeId,offset:position,remainingBytes:remaining,message:sanitizeDebugMessage(error?.message||error)},trace);controller.error(error);}
-    },
-    cancel(reason){return reader.cancel(reason);}
-  });
-}
 function mediaSecretSetupMessage(runtimeName) {
   const isPages = runtimeName === "Cloudflare Pages Functions";
   const target = isPages ? "当前 Cloudflare Pages 项目" : "当前 Cloudflare Worker";
@@ -546,17 +607,51 @@ async function proxyProtectedMedia(token,request,env,debugSession,trace,runtimeN
   if(range.partial)headers.set("Content-Range","bytes "+range.start+"-"+range.end+"/"+total);
   const status=range.partial?206:200;if(request.method==="HEAD")return new Response(null,{status,headers});
   let cenc;
-  try{rememberCencContext(token,media,total);cenc=await ensureCencRuntime(fetchCencRangeById);const opened=await cenc.open(token,total,media.key,media.exp);const info=typeof opened==="string"?JSON.parse(opened):opened;if(!info?.protected)throw new Error("MP4 contains no protected CENC samples");}
-  catch(error){debugRecord(debugSession,"error","media.cenc.layout.failed",{episodeId:media.episodeId,message:sanitizeDebugMessage(error?.message||error)},trace);return errorResponse(502,"CENC_LAYOUT_UNAVAILABLE","无法解析此分集的 CENC MP4 布局。");}
+  const cencLeaseId=crypto.randomUUID();
+  let cencLeaseReleased=false;
+  const releaseCencLease=()=>{
+    if(cencLeaseReleased)return;
+    cencLeaseReleased=true;
+    try{cenc?.release?.(token,cencLeaseId);}catch(_){}
+  };
+  let releaseFetchContext=()=>{};
+  try{
+    releaseFetchContext=cencFetchContexts.acquire(token,media,total);
+    cenc=await ensureCencRuntime(fetchCencRangeById);
+    const opened=await cenc.open(token,total,media.key,media.exp,cencLeaseId);
+    const info=typeof opened==="string"?JSON.parse(opened):opened;
+    if(!info?.protected)throw new Error("MP4 contains no protected CENC samples");
+  }catch(error){
+    releaseFetchContext();
+    releaseCencLease();
+    debugRecord(debugSession,"error","media.cenc.layout.failed",{episodeId:media.episodeId,message:sanitizeDebugMessage(error?.message||error)},trace);
+    return errorResponse(502,"CENC_LAYOUT_UNAVAILABLE","无法解析此分集的 CENC MP4 布局。");
+  }
+  releaseFetchContext();
   let upstream;
   try{upstream=(await openMediaRangeResponse(media,range.start,range.end,total)).response;}
-  catch(error){debugRecord(debugSession,"error","media.range.failed",{episodeId:media.episodeId,start:range.start,end:range.end,message:sanitizeDebugMessage(error?.message||error)},trace);return errorResponse(502,"MEDIA_RANGE_UPSTREAM","上游视频服务器未能提供请求的 Range。");}
-  if(!upstream.body)return errorResponse(502,"MEDIA_RANGE_EMPTY","上游媒体响应没有数据体。");
+  catch(error){releaseCencLease();debugRecord(debugSession,"error","media.range.failed",{episodeId:media.episodeId,start:range.start,end:range.end,message:sanitizeDebugMessage(error?.message||error)},trace);return errorResponse(502,"MEDIA_RANGE_UPSTREAM","上游视频服务器未能提供请求的 Range。");}
+  if(!upstream.body){releaseCencLease();return errorResponse(502,"MEDIA_RANGE_EMPTY","上游媒体响应没有数据体。");}
   const reader=upstream.body.getReader();let firstChunk;
-  try{const first=await reader.read();if(first.done||!first.value?.byteLength)throw new Error("upstream media range body is empty");firstChunk=first.value instanceof Uint8Array?first.value:new Uint8Array(first.value);if(firstChunk.byteLength>length)firstChunk=firstChunk.subarray(0,length);if(cenc.decrypt(token,range.start,firstChunk)!==true)throw new Error("CENC decrypt initialization failed");}
-  catch(error){try{await reader.cancel();}catch(_){}debugRecord(debugSession,"error","media.cenc.first_chunk.failed",{episodeId:media.episodeId,message:sanitizeDebugMessage(error?.message||error)},trace);return errorResponse(502,"CENC_DECRYPT_FAILED","无法解密视频的首个媒体区块。");}
+  try{const first=await reader.read();if(first.done||!first.value?.byteLength)throw new Error("upstream media range body is empty");firstChunk=first.value instanceof Uint8Array?first.value:new Uint8Array(first.value);if(firstChunk.byteLength>length)firstChunk=firstChunk.subarray(0,length);if(cenc.decrypt(token,range.start,firstChunk,cencLeaseId)!==true)throw new Error("CENC decrypt initialization failed");}
+  catch(error){try{await reader.cancel();}catch(_){}releaseCencLease();debugRecord(debugSession,"error","media.cenc.first_chunk.failed",{episodeId:media.episodeId,message:sanitizeDebugMessage(error?.message||error)},trace);return errorResponse(502,"CENC_DECRYPT_FAILED","无法解密视频的首个媒体区块。");}
   debugRecord(debugSession,"debug","media.cenc.range",{episodeId:media.episodeId,start:range.start,end:range.end,totalBytes:total},trace);
-  return new Response(decryptedMediaStream(reader,token,range.start,length,cenc,firstChunk,debugSession,media.episodeId,trace),{status,headers});
+  try{
+    const stream=createDecryptedMediaStream({
+      reader,start:range.start,expectedLength:length,firstChunk,
+      decrypt:(offset,chunk)=>cenc.decrypt(token,offset,chunk,cencLeaseId),
+      releaseLease:releaseCencLease,
+      onError:(error,offset,remainingBytes)=>{
+        const event=error?.message==="upstream ended before Range completion"?"media.cenc.stream.truncated":"media.cenc.stream.failed";
+        debugRecord(debugSession,"error",event,{episodeId:media.episodeId,offset,remainingBytes,message:sanitizeDebugMessage(error?.message||error)},trace);
+      }
+    });
+    return new Response(stream,{status,headers});
+  }catch(error){
+    releaseCencLease();
+    debugRecord(debugSession,"error","media.cenc.stream.create-failed",{episodeId:media.episodeId,message:sanitizeDebugMessage(error?.message||error)},trace);
+    return errorResponse(502,"CENC_STREAM_FAILED","无法创建 CENC 媒体流。");
+  }
 }
 
 function mapSearchType(value) {
@@ -569,26 +664,52 @@ function mapSearchType(value) {
     default: return [];
   }
 }
+function streamShortEdge(stream) {
+  const w = Number(stream && stream.width) || 0;
+  const h = Number(stream && stream.height) || 0;
+  if (w > 0 && h > 0) return Math.min(w, h);
+  const m = String(stream && (stream.definition || stream.quality) || "").trim().match(/^(\d+)/);
+  if (m) return Number(m[1]) || 0;
+  return Math.max(h, w);
+}
+function parseRequestedEdge(requested) {
+  const clean = String(requested || "").trim().toLowerCase().replace(/p$/, "");
+  return /^\d+$/.test(clean) ? Number(clean) : 0;
+}
 function selectStream(result, requestedQuality) {
   const playback = result && result.playback;
   const streams = playback && Array.isArray(playback.streams) ? playback.streams : [];
-  const list = streams.map((stream) => {
+  const usable = streams.filter((stream) => stream && typeof stream.url === "string" && stream.url.trim() && !stream.hls && !stream.dash);
+  const list = usable.map((stream) => {
     const label = stream.definition || stream.quality || (stream.height ? String(stream.height) + "p" : "自动");
-    return { stream, label, codec: stream.codec || "" };
-  });
-  let selected = list.find((entry) => entry.label === requestedQuality || entry.stream.quality === requestedQuality);
-  if (!selected) {
-    selected = [...list].sort((a, b) =>
-      (Number(b.stream.height) || 0) - (Number(a.stream.height) || 0) ||
-      (Number(b.stream.bitrate) || 0) - (Number(a.stream.bitrate) || 0)
-    )[0];
+    return { stream, label, codec: stream.codec || "", edge: streamShortEdge(stream) };
+  }).sort((a, b) =>
+    b.edge - a.edge || (Number(b.stream.bitrate) || 0) - (Number(a.stream.bitrate) || 0)
+  );
+  if (!list.length) return null;
+  const req = String(requestedQuality || "").trim();
+  let selected = null;
+  if (!req || req.toLowerCase() === "best") {
+    selected = list[0];
+  } else if (req.toLowerCase() === "worst") {
+    selected = list[list.length - 1];
+  } else {
+    selected = list.find((entry) => entry.label.toLowerCase() === req.toLowerCase() || String(entry.stream.quality || "").toLowerCase() === req.toLowerCase());
+    if (!selected) {
+      const targetEdge = parseRequestedEdge(req);
+      if (targetEdge > 0) {
+        selected = list.find((entry) => entry.edge <= targetEdge) || list[list.length - 1];
+      }
+    }
   }
-  if (!selected) return null;
+  if (!selected) selected = list[0];
   const protectedStream = !!(playback.protected || selected.stream.protected);
   const mediaSources = [selected.stream.url, selected.stream.backup_url]
-    .filter((value, index, items) => typeof value === "string" && value.trim() && items.indexOf(value) === index);
+    .map((value) => typeof value === "string" ? value.trim() : "")
+    .filter((value, index, items) => value && items.indexOf(value) === index);
   return {
     quality: selected.label,
+    codec: selected.codec || "",
     available_qualities: list.map((entry) => ({ label: entry.label, codec: entry.codec })),
     src: protectedStream ? "" : (mediaSources[0] || ""),
     protected: protectedStream,
@@ -692,6 +813,26 @@ export async function onRequest(context) {
         if (cenc.ping() !== true) throw new Error("CENC WASM probe did not respond");
         return sendJson({ status: "ok", version: VERSION, runtime: runtimeName, cencWasm: "ready", sdkBuild: sdkBuildDiagnostics() });
       }
+      if (url.searchParams.get("sdk") === "recovery-probe" && context.env?.BXG_SMOKE_TEST === "1") {
+        const session = getSession(request);
+        await getClient(session, requestTrace);
+        const before = runtimeDiagnostics();
+        const go = globalThis.__BXG_OPENHONGGUO_GO;
+        if (!go || !globalThis.__openhongguo) throw new Error("WASM recovery probe has no active runtime");
+        go.exited = true;
+        clients.clear();
+        clientDebugContexts.clear();
+        const client = await getClient(session, requestTrace);
+        const after = runtimeDiagnostics();
+        if (!client || !after.initialized || after.exited || after.generation <= before.generation) {
+          throw new Error("Go/WASM runtime did not recover into a new generation");
+        }
+        return sendJson({
+          status: "ok", version: VERSION, runtime: runtimeName,
+          recovery: "passed", generationBefore: before.generation,
+          generationAfter: after.generation, wasm: after
+        });
+      }
       if (url.searchParams.get("sdk") === "probe" && context.env?.BXG_SMOKE_TEST === "1") {
         let transportCalls = 0;
         const sentinel = "BXG_WORKER_WASM_PROBE";
@@ -706,7 +847,7 @@ export async function onRequest(context) {
             await probeClient.discover({ channel: "推荐" });
             throw new Error("WASM probe unexpectedly completed without using the mock transport");
           } catch (error) {
-            if (/Go program has already exited/i.test(String(error?.message || error))) throw error;
+            if (isGoRuntimeFailureMessage(String(error?.message || error))) throw error;
           }
         }
         if (transportCalls < 2) throw new Error("WASM probe did not reach the JavaScript transport twice");
@@ -793,8 +934,9 @@ export async function onRequest(context) {
       const secret = context.env?.BXG_MEDIA_SECRET;
       const items = [];
       for (const episodeId of episodeIds) {
+        if (request.signal?.aborted) break;
         try {
-          const result = await callClient(session, "resolvePlayback", requestTrace, episodeId);
+          const result = await callClientWithOptions(session, "resolvePlayback", requestTrace, { priority: "low", signal: request.signal }, episodeId);
           const data = selectStream(result, quality);
           if (!data) {
             items.push({ episodeId, errorCode: "PLAYBACK_EMPTY", error: "上游没有返回可用的视频流。" });
@@ -862,19 +1004,16 @@ export async function onRequest(context) {
       const warmable = items.filter((item) => item.info?.protected && typeof item.info.src === "string" && item.info.src.startsWith("/api/v1/media/"));
       let cacheWarm = { stored:0, skipped:0, failed:0, scheduled:0 };
       if (warmable.length) {
-        const immediate = warmable.slice(0, 3);
-        const immediateResult = await prewarmProtectedMediaBatch(immediate, request, context.env, session, requestTrace, runtimeName, 2);
-        cacheWarm.stored += immediateResult.stored; cacheWarm.skipped += immediateResult.skipped; cacheWarm.failed += immediateResult.failed;
-        const remaining = warmable.slice(3);
-        if (remaining.length && typeof context.waitUntil === "function") {
-          const background = prewarmProtectedMediaBatch(remaining, request, context.env, session, requestTrace, runtimeName, 2)
+        const warmTargets = warmable.slice(0, 3);
+        if (typeof context.waitUntil === "function") {
+          const background = prewarmProtectedMediaBatch(warmTargets, request, context.env, session, requestTrace, runtimeName, 1)
             .then((result) => debugRecord(session, "info", "playback.edge-cache.background-completed", result, requestTrace))
             .catch((error) => debugRecord(session, "warn", "playback.edge-cache.background-failed", {message:sanitizeDebugMessage(error?.message||error)}, requestTrace));
           context.waitUntil(background);
-          cacheWarm.scheduled = remaining.length;
-        } else if (remaining.length) {
-          const restResult = await prewarmProtectedMediaBatch(remaining, request, context.env, session, requestTrace, runtimeName, 1);
-          cacheWarm.stored += restResult.stored; cacheWarm.skipped += restResult.skipped; cacheWarm.failed += restResult.failed;
+          cacheWarm.scheduled = warmTargets.length;
+        } else {
+          const warmResult = await prewarmProtectedMediaBatch(warmTargets, request, context.env, session, requestTrace, runtimeName, 1);
+          cacheWarm.stored += warmResult.stored; cacheWarm.skipped += warmResult.skipped; cacheWarm.failed += warmResult.failed;
         }
       }
       debugRecord(session, "info", "playback.prefetch.completed", {
