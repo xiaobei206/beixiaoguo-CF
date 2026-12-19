@@ -312,3 +312,4 @@ func TestRejectsMalformedSaizAndSubsampleBounds(t *testing.T) {
 	if _, err := Open(int64(len(malformedSub)), subFix.key, func(off, n int64) ([]byte, error) {
 		return append([]byte(nil), malformedSub[off:off+n]...), nil
 	}); err == nil { t.Fatal("expected oversized subsample lengths to be rejected") }
+}
