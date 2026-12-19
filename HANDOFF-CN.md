@@ -1,11 +1,10 @@
-### 2026-12-19 · v0.1.37 候选：CENC/播放器稳定性收口
+### 2026-12-19 · v0.1.37 候选实现已通过 CI（正式 Release 标记待提交）
 
-- 基线维护仓库 `main` SHA：`da5e2973b14070b7363d5cfb79e50589ca230f7b`；基线版本 `0.1.36`。本次候选目标为 `0.1.37`。
-- 本候选调整 CENC MP4 边界检查、Go/WASM 上下文租约与并发解析、流取消释放、WASM 退出/恢复诊断；前端增加续播、播放偏好记忆、分段选集及诊断/Toast/电视回执修复。
-- 新增三组 Node 回归测试，并将 Workers runtime smoke 加入 `sdk=recovery-probe`。提交后须回填实际实现提交 SHA、对应 Actions Run/各 job 结论；当前文档记录在提交前生成，不能视作 CI 已通过。
-- 维护仓库、部署 fork `qmancf206/beixiaoguo-CF` 与真实生产 Worker 是三个独立状态；部署 fork 为只读连接，本次不做同步或生产部署。Release/CI 不替代实际 `/api/v1/health`、真实媒体 Range 播放和浏览器到电视联调验收。
-
----
+- 当前已验证的实现提交：`3b71aca0e0117ade4605ba910b2f78564da51ea4`；基线提交为 `da5e2973b14070b7363d5cfb79e50589ca230f7b`（`v0.1.36`）。版本号、包/API/前端版本均同步到 `0.1.37`。
+- GitHub Actions [CI #50492365005](https://github.com/xiaobei206/beixiaoguo-CF/actions/runs/50492365005) 对实现提交 `3b71aca` 已全部通过：Linux 的 `npm test`、Pages Functions bundle/runtime smoke、Workers dry-run/runtime smoke（含 `sdk=recovery-probe`），以及 Windows `npm test`。这组结果只对应上述实现提交；后续 Release 标记提交仍需经过自己的 CI。
+- CENC 加固包括 MP4 box/IV/auxiliary info/stsc/subsample 边界验证、Go/WASM CENC 布局租约与同 token singleflight、安全数值校验，以及 Range 流在结束/取消/错误时释放 lease。WASM 运行时退出恢复、前端续播/播放偏好/分段选集/诊断包/Toast/复制回退和严格电视消息 origin 校验均已纳入候选实现。
+- 部署 fork `qmancf206/beixiaoguo-CF` 当前已核实 SHA 为 `0cface2c8d1809f11df11ac51587c7e286c5e5da`，连接只读，本轮未同步。真实 Cloudflare Pages/Workers 运行版本、`/api/v1/health`、真实上游媒体 Range 播放和浏览器到电视联调均未在本轮实机验收；不得将 CI 或 GitHub Release 等同于生产部署/播放问题已解决。
+- 下一步：在这份记录进入 main 后，追加唯一的 `release: prepare v0.1.37 final` 标记提交，确认该提交的 CI 全绿和 GitHub Release 生成；生产 fork 同步/部署需要有写权限账号另行执行。
 
 ### 2026-12-18 · v0.1.36 浏览器直连接力（纠正 N1 强依赖）
 

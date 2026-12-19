@@ -46,7 +46,7 @@
 
 贝小果的 Cloudflare 轻量化版本。协作开发前必须阅读 [AGENTS.md](AGENTS.md)、[PROTOCOL.md](PROTOCOL.md) 和 [HANDOFF-CN.md](HANDOFF-CN.md)：AGENTS 是强制开发规矩，PROTOCOL 是逐轮操作协议，HANDOFF 记录真实进度、CI、部署状态与下一步。
 
-当前开发版本：0.1.32
+当前开发版本：0.1.37
 
 0.1.28 将 Cloudflare 默认 Go/WASM SDK 固定升级到自有正式 Release openhongguo v1.0.4（commit a74e7ea72249c8c16533e4ec4cb565d8daff1dc9），并由构建静态门禁核验 110001 播放身份轮换源码标记及 Pages/Workers/Node 构建信息。保留显式 BXG_OPENHONGGUO_REF 覆盖入口供受控实验使用。
 
