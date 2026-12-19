@@ -1,0 +1,9 @@
+node_modules/
+.wrangler/
+.dev.vars
+.env
+.env.*
+!.env.example
+.DS_Store
+public/assets/vendor/heic-to.js
+public/assets/vendor/heic-to-LICENSE.txt
