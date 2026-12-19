@@ -475,13 +475,13 @@
     } catch (_) {}
 
     const activeDialog = document.querySelector("dialog[open]");
-    const host = activeDialog || document.body;
+    const copyTarget = activeDialog || document.body;
     const field = document.createElement("textarea");
     field.value = upstreamUrl;
     field.setAttribute("readonly", "");
     field.style.position = "fixed";
     field.style.opacity = "0.01";
-    host.appendChild(field);
+    copyTarget.appendChild(field);
     field.focus({preventScroll:true});
     field.select();
     field.setSelectionRange(0, upstreamUrl.length);
